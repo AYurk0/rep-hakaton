@@ -62,7 +62,8 @@ function spacecraft(){
   scene.add(spot);
   return {body,beam,spot,label:tag()};
 }
-const vehicles=[spacecraft(),spacecraft()];
+const names=["Электро-Л №5","Электро-Л №4","Электро-Л №3","Himawari-9"];
+const vehicles=names.map(()=>spacecraft());
 const cityLabel=tag();
 const cities=targets42.sort((a,b)=>a[5]-b[5]).map(([id,name,lon,lat,k,start,a,b,pass],index)=>{
   const point=direction(lon,lat);
@@ -72,7 +73,7 @@ const cities=targets42.sort((a,b)=>a[5]-b[5]).map(([id,name,lon,lat,k,start,a,b,
   const button=document.createElement("button");
   button.textContent=name;
   const status=document.createElement("small");
-  status.textContent=utc(a).slice(0,5);
+  status.textContent=utc(a);
   button.append(status);
   button.onclick=()=>jump(index);
   ui("list").append(button);
@@ -80,9 +81,9 @@ const cities=targets42.sort((a,b)=>a[5]-b[5]).map(([id,name,lon,lat,k,start,a,b,
 });
 function utc(t){
   const seconds=39600+Math.floor(t/10);
-  return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(x=>String(x).padStart(2,"0")).join(":");
+  return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(x=>String(x).padStart(2,"0")).join(":")+"."+Math.floor(t%10);
 }
-let tick=1800,playing=true,mode="all",lon=118,lat=21,zoom=1,selected=-1;
+let tick=1,playing=true,mode="all",lon=103,lat=26,zoom=1,selected=-1;
 let width,height,scale;
 function resize(){
   width=stage.clientWidth;
@@ -95,13 +96,13 @@ function view(name){
   mode=name;
   zoom=1;
   for(const key of ["all","closeup","follow"])ui(key).classList.toggle("on",key===mode);
-  if(name==="all"){lon=118;lat=21;}
+  if(name==="all"){lon=103;lat=26;}
   if(name==="closeup"){lon=84;lat=20;}
 }
 for(const key of ["all","closeup","follow"])ui(key).onclick=()=>view(key);
 view("all");
 function jump(i){
-  tick=cities[(i+cities.length)%cities.length].start;
+  selected=(i+cities.length)%cities.length; tick=cities[selected].start;
   if(mode==="closeup")view("follow");
 }
 ui("prev").onclick=()=>jump(selected-1);
@@ -110,7 +111,7 @@ function play(value){
   playing=value;
   ui("play").textContent=value?"Пауза":"Пуск";
 }
-ui("play").onclick=()=>{if(tick>=468000)tick=0;play(!playing);};
+ui("play").onclick=()=>{if(tick>=limit())tick=0;play(!playing);};
 ui("seek").oninput=e=>{tick=+e.target.value;play(false);};
 for(const option of ui("speed").options){
   option.value=option.textContent;
@@ -139,7 +140,7 @@ function frame(t){
   }
   const a=frames42[low],b=frames42[high];
   const f=(t-a[0])/(b[0]-a[0]);
-  return a.map((x,i)=>i>=21?(f<.5?x:b[i]):x+(b[i]-x)*f);
+  return a.map((x,i)=>i>=41?(f<.5?x:b[i]):x+(b[i]-x)*f);
 }
 function positionLabel(el,p,text,offset){
   const screen=p.clone().project(camera);
@@ -158,7 +159,7 @@ function updateVehicle(v,k,row,active,holding){
   v.body.position.copy(r);
   v.body.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,z));
   v.body.scale.setScalar(27*scale);
-  positionLabel(v.label,r,"Электро-Л №"+(5-k)+" · "+row[base+9].toFixed(1)+"%",49);
+  positionLabel(v.label,r,names[k]+" · "+row[base+9].toFixed(1)+"%",49);
   v.beam.visible=active;
   v.spot.visible=false;
   if(!active)return;
@@ -172,26 +173,29 @@ function updateVehicle(v,k,row,active,holding){
     v.spot.scale.setScalar(5*scale);
   }
 }
+const endTick=Math.max(...cities.map(c=>c.b));
+const limit=()=>ui("skip").checked?endTick:468000;
+ui("skip").onchange=()=>{ui("seek").max=limit();tick=Math.min(tick,limit());};
+ui("skip").onchange();
 let previous=performance.now();
 function render(now){
   const elapsed=Math.min(.25,(now-previous)/1000);
   previous=now;
   if(playing){
-    tick=Math.min(468000,tick+elapsed*10*Number(ui("speed").value));
-    if(ui("skip").checked && tick>=25200 && tick<441000)tick=441000;
-    if(tick===468000)play(false);
+    tick=Math.min(limit(),tick+elapsed*10*Number(ui("speed").value));
+
+    if(tick===limit())play(false);
   }
-  const index=cities.findLastIndex(c=>c.start<=tick);
-  const city=cities[Math.max(0,index)];
-  const active=index>=0 && tick<city.start+1200;
-  const holding=active && tick>=city.a && tick<=city.b;
-  if(selected!==Math.max(0,index)){
-    selected=Math.max(0,index);
-    cities[selected].button.scrollIntoView({block:"nearest"});
+  const live=cities.filter(c=>c.start<=tick && Math.floor(tick)<=c.b);
+  const city=live.includes(cities[selected])?cities[selected]:(live[0]||cities.at(-1));
+  const active=live.length>0;
+  if(selected!==cities.indexOf(city)){
+    selected=cities.indexOf(city);
+    city.button.scrollIntoView({block:"nearest"});
   }
   if(mode==="follow"){lon=city.lon;lat=city.lat;}
-  scale=(mode==="all"?Math.max(11.9/width,5.9/height):Math.max(2.4/width,2.52/height))/zoom;
-  const center=mode==="all"?new V(0,-.8,0):new V();
+  scale=(mode==="all"?Math.max(14.3/width,8.5/height):Math.max(2.4/width,2.52/height))/zoom;
+  const center=mode==="all"?new V(0,-.7,0):new V();
   camera.position.copy(direction(lon,lat)).multiplyScalar(20).add(center);
   camera.lookAt(center);
   camera.right=width*scale/2;camera.left=-camera.right;
@@ -199,22 +203,26 @@ function render(now){
   camera.updateProjectionMatrix();camera.updateMatrixWorld();
   light.position.copy(camera.position).add(new V(-6,10,3));
   const row=frame(tick);
-  vehicles.forEach((v,k)=>updateVehicle(v,k,row,active&&k===city.k,holding));
+  vehicles.forEach((v,k)=>{
+    const task=live.find(c=>c.k===k);
+    updateVehicle(v,k,row,!!task,task && tick>=task.a);
+  });
   let done=0;
   for(const c of cities){
     const passed=c.pass&&tick>=c.b;
     if(passed)done++;
-    const current=active&&c===city;
+    const current=live.includes(c);
     c.marker.material.color.setHex(current?0xffbe55:passed?0x42ebbf:0xc2dcff);
     c.marker.scale.setScalar((current?5:mode==="all"?1.8:3.3)*scale);
     c.button.classList.toggle("current",current);
     c.button.classList.toggle("passed",!!passed);
-    c.status.textContent=passed?"✓":utc(c.a).slice(0,5);
+    c.status.textContent=passed?"✓":utc(c.a);
   }
   if(active)positionLabel(cityLabel,city.point,city.name,10);else cityLabel.hidden=true;
-  const error=row[21+city.k];
-  const phase=holding?"Съёмка":tick<city.a?"Наведение":"Завершение";
-  ui("detail").innerHTML=active?"<b>"+city.name+"</b> · Электро-Л №"+(5-city.k)+"<br>"+phase+" · "+utc(city.a)+" – "+utc(city.b)+"<br>Ошибка "+(error<0?"· луч вне Земли":error<1?(1000*error).toFixed(2)+" м":error.toFixed(2)+" км"):"<b>"+(tick>=468000?"Расчёт завершён":"Ориентация на Солнце")+"</b>";
+  ui("detail").textContent=live.length?live.slice().sort((a,b)=>a.k-b.k).map(c=>{
+    const e=row[41+c.k],dist=e<0?"вне диска":e.toFixed(2)+" км";
+    return names[c.k]+" · "+c.name+" · "+(tick>=c.a?"Съёмка":"Разворот")+" · "+dist;
+  }).join("\n"):"Съёмка завершена · ориентация на Солнце";
   ui("clock").textContent=utc(tick)+" UTC";
   ui("done").textContent=done+" / 40";
   ui("seek").value=tick;

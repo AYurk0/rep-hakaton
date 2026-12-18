@@ -3,11 +3,15 @@
 extern void MapCmdsToActuators(struct SCType *S);
 extern double BatteryPercent(struct SCType *S,double *pin,double *pout);
 
-enum { NS=2, NT=40, TICKS=468000, SLOT=1200 };
-static const int first[NS]={1200,441000}; /* deciseconds */
-static const int order[NS][20]={
- {0,1,4,2,3,5,6,7,8,9,17,18,19,13,14,15,16,12,10,11},
- {20,21,29,23,22,25,24,27,26,28,37,30,31,38,34,35,36,33,32,39}
+enum { NS=4, NT=40, TICKS=468000 };
+static const int sat[NS]={5,4,3,9};
+static const double damp=4.0, brake=1.35;
+static int cursor[NS],started[NT];
+static const int order[NS][10]={
+    {9,8,7,6,3,5,4,2,1,0},
+    {37,33,32,31,30,34,39,35,38,36},
+    {10,11,12,16,15,14,13,17,18,19},
+    {20,21,29,23,26,22,24,25,27,28}
 };
 typedef struct {
     double previous[3][3],minSoc,shadowSoc,minShadow,peakH,peakT;
@@ -15,14 +19,14 @@ typedef struct {
 } Vehicle;
 typedef struct { int length,begin; double maxErr,maxAngle,minElev,minSoc; } Hold;
 static Vehicle state[NS];
-static Hold live[NT],best[NT],planned[NT];
+static Hold live[NT],best[NT];
 static FILE *power,*samples,*replay;
 static int ticks;
 static int target(int s,int t);
 static double pointingError[NS];
 /* Earth-fixed position (Earth radii), camera +Z, panel +X and battery. */
-static void recordFrame(double soc0,double soc1){
-    if(ticks%10 && target(0,ticks)<0 && target(1,ticks)<0) return;
+static void recordFrame(double *charges){
+    if(ticks%100 && ticks>6000) return;
     fprintf(replay,"[%d",ticks);
     for(int k=0;k<NS;k++){
         struct SCType *s=&SC[k];
@@ -33,17 +37,17 @@ static void recordFrame(double soc0,double soc1){
         for(int j=0;j<3;j++) fprintf(replay,",%.9f",r[j]/World[EARTH].rad);
         for(int j=0;j<3;j++) fprintf(replay,",%.9f",camera[j]);
         for(int j=0;j<3;j++) fprintf(replay,",%.9f",panel[j]);
-        fprintf(replay,",%.4f",k?soc1:soc0);
+        fprintf(replay,",%.4f",charges[k]);
     }
-    fprintf(replay,",%.8f,%.8f],\n",pointingError[0],pointingError[1]);
+    for(int k=0;k<NS;k++) fprintf(replay,",%.8f",pointingError[k]);
+    fprintf(replay,"],\n");
 }
 static void check(int ok,const char *msg){
     if (!ok) { fprintf(stderr,"Orbit42: %s (t=%.1f)\n",msg,SimTime); exit(2); }
 }
 static double clip(double x,double m){return x>m?m:(x< -m?-m:x);}
 static int target(int s,int t){
-    int dt=t-first[s];
-    return (dt<0 || dt>=20*SLOT)?-1:order[s][dt/SLOT];
+    return cursor[s]<10?order[s][cursor[s]]:-1;
 }
 static void reference(struct SCType *s,int id,double c[3][3]){
     double g[3];
@@ -51,8 +55,16 @@ static void reference(struct SCType *s,int id,double c[3][3]){
         MTxV(World[EARTH].CWN,GroundStation[id].PosW,g);
         for(int i=0;i<3;i++) c[2][i]=g[i]-s->PosN[i];
         UNITV(c[2]); /* camera +Z */
-        VxV(c[2],s->svn,c[1]); UNITV(c[1]);
-        VxV(c[1],c[2],c[0]); /* panel +X closest to Sun */
+        /* Parallel transport of +X from initial attitude, without a commanded roll. */
+        static double pole[NS][3];
+        double *x=pole[s->ID];
+        if(MAGV(x)<0.5){
+            double *z=s->B[0].CN[2], *old=s->B[0].CN[0];
+            double d=VoV(old,c[2])/(1+VoV(z,c[2]));
+            for(int j=0;j<3;j++) x[j]=old[j]-d*(z[j]+c[2][j]);
+        }
+        VxV(c[2],s->ID>=2?s->svn:x,c[1]); UNITV(c[1]);
+        VxV(c[1],c[2],c[0]); /* fixed roll reference during imaging */
     } else {
         CopyUnitV(s->svn,c[0]);
         for(int i=0;i<3;i++) g[i]=-s->PosN[i];
@@ -87,8 +99,10 @@ void teamControl(struct SCType *s){
         VxV(b->wn,h,gy);
         for(int i=0;i<3;i++){
             double e=(q[3]<0?-2:2)*q[i];
-            double wcmd=omega[i]+clip(0.23*e,0.055);
-            double torque=b->I[i][i]*0.88*(wcmd-b->wn[i])+gy[i];
+            double acc=s->Whl[i].Tmax/b->I[i][i];
+            double speed=fmin(0.115,sqrt(brake*acc*fabs(e)));
+            double wcmd=omega[i]+clip((s->ID==2?1.25:1.45)*e,speed);
+            double torque=b->I[i][i]*damp*(wcmd-b->wn[i])+gy[i];
             s->AC.Whl[i].Tcmd=-clip(torque,s->Whl[i].Tmax);
         }
     }
@@ -113,7 +127,7 @@ static double battery(int k){
         v->peakT=fmax(v->peakT,fabs(s->Whl[j].Trq));
     }
     if(ticks%100==0 || ticks<1200)
-        fprintf(power,"%.1f,%d,%.8f,%.8f,%.4f,%.4f,%ld\n",SimTime,5-k,soc,v->shadowSoc,pin,pout,(long)s->Eclipse);
+        fprintf(power,"%.1f,%d,%.8f,%.8f,%.4f,%.4f,%ld\n",SimTime,sat[k],soc,v->shadowSoc,pin,pout,(long)s->Eclipse);
     return soc;
 }
 void startAudit(void){
@@ -125,11 +139,13 @@ void startAudit(void){
     fprintf(samples,"seconds,satellite,id,error_km,nadir_deg,elevation_deg,eclipse,soc_pct,valid\n");
     replay=FileOpen(InOutPath,"replay.js","w");
     fprintf(replay,"const frames42=[\n");
-    double charge0=battery(0),charge1=battery(1);
-    recordFrame(charge0,charge1);
+    double charges[NS];
+    for(int k=0;k<NS;k++) charges[k]=battery(k);
+    recordFrame(charges);
 }
 static void observe(int k,int id,double soc){
     struct SCType *s=&SC[k];
+    if(!started[id]) started[id]=ticks;
     double r[3],a[3],l[3],x[3],cross[3],*g=GroundStation[id].PosW;
     double R=World[EARTH].rad;
     MxV(World[EARTH].CWN,s->PosN,r);
@@ -149,16 +165,7 @@ static void observe(int k,int id,double soc){
     int ok=err>=0 && err<=11 && elev>0 && angle<=35 && !s->Eclipse && soc>=10;
     pointingError[k]=err;
     fprintf(samples,"%.1f,%d,%d,%.9f,%.8f,%.8f,%ld,%.7f,%d\n",
-            SimTime,5-k,id,err,angle,elev,(long)s->Eclipse,soc,ok);
-    int phase=(ticks-first[k])%SLOT;
-    /* Fixed exposure, scheduled before the run. Require all 501 samples. */
-    if(phase>=600 && phase<=1100 && ok){
-        Hold *p=&planned[id];
-        if(!p->length) *p=(Hold){0,ticks,0,0,90,1e6};
-        p->length++;
-        p->maxErr=fmax(err,p->maxErr); p->maxAngle=fmax(angle,p->maxAngle);
-        p->minElev=fmin(elev,p->minElev); p->minSoc=fmin(soc,p->minSoc);
-    }
+            SimTime,sat[k],id,err,angle,elev,(long)s->Eclipse,soc,ok);
     Hold *h=&live[id];
     if(!ok){h->length=0;return;}
     if(!h->length || h->begin+h->length!=ticks) *h=(Hold){0,ticks,0,0,90,1e6};
@@ -180,26 +187,25 @@ static void finish(void){
     int n=0,valid=1;
     for(int k=0;k<NS;k++){
         Vehicle v=state[k];
-        fprintf(stats,"%d,%.7f,%.7f,%.7f,%.7f,%d,%d\n",5-k,v.minSoc,v.minShadow,v.peakH,v.peakT,v.eclipseTicks,ticks+1);
+        fprintf(stats,"%d,%.7f,%.7f,%.7f,%.7f,%d,%d\n",sat[k],v.minSoc,v.minShadow,v.peakH,v.peakT,v.eclipseTicks,ticks+1);
         valid &= v.minSoc>=10 && v.minShadow>=10 && v.peakH<=5.000001 && v.peakT<=0.140001;
     }
-    fprintf(f,"id,city,lon,lat,satellite,from_UTC,to_UTC,hold_s,max_error_km,max_nadir_deg,min_elevation_deg,min_soc_pct,pass,longest_s,scheduled_ok\n");
+    fprintf(f,"id,city,lon,lat,satellite,from_UTC,to_UTC,hold_s,max_error_km,max_nadir_deg,min_elevation_deg,min_soc_pct,pass,longest_s,acquired\n");
     for(int id=0;id<NT;id++){
-        int plannedOk=(planned[id].length==501);
-        Hold h=plannedOk?planned[id]:best[id]; char start[24]="-",end[24]="-";
+        Hold h=best[id]; int acquired=h.length>=101; char start[24]="-",end[24]="-";
         int dt=h.length?h.length-1:0;
         if(h.length){utcString(h.begin,start);utcString(h.begin+dt,end);}
         int pass=valid && dt>=100;
-        int k=id/20,slot=0;
-        while(slot<20 && order[k][slot]!=id) slot++;
-        check(slot<20,"Missing target");
+        int k=0,slot=0;
+        while(k<NS && order[k][slot]!=id) if(++slot==10){k++;slot=0;}
+        check(k<NS,"Missing target");
         fprintf(replay,"[%d,\"%s\",%.8f,%.8f,%d,%d,%d,%d,%d],\n",
                 id,GroundStation[id].Label,GroundStation[id].lng,GroundStation[id].lat,
-                k,first[k]+slot*SLOT,h.begin,h.begin+dt,pass);
+                k,started[id],h.begin,h.begin+dt,pass);
         n+=pass;
         fprintf(f,"%d,%s,%.0f,%.0f,%d,%s,%s,%.1f,%.7f,%.6f,%.6f,%.6f,%d,%.1f,%d\n",
-            id,GroundStation[id].Label,GroundStation[id].lng,GroundStation[id].lat,5-id/20,
-            start,end,dt*.1,h.maxErr,h.maxAngle,h.minElev,h.minSoc,pass,best[id].length?(best[id].length-1)*.1:0.,plannedOk);
+            id,GroundStation[id].Label,GroundStation[id].lng,GroundStation[id].lat,sat[k],
+            start,end,dt*.1,h.maxErr,h.maxAngle,h.minElev,h.minSoc,pass,best[id].length?(best[id].length-1)*.1:0.,acquired);
     }
     fprintf(replay,"];\n");
     check(!ferror(replay) && fclose(replay)==0,"Replay write failed");
@@ -216,7 +222,11 @@ void stepAudit(void){
         int id=target(k,ticks);
         if(id>=0) observe(k,id,soc);
     }
-    recordFrame(charges[0],charges[1]);
+    recordFrame(charges);
+    for(int k=0;k<NS;k++){
+        int id=target(k,ticks);
+        if(id>=0 && live[id].length>=101) cursor[k]++;
+    }
     if(ticks%4680==0) printf("PROGRESS %d\n",ticks/4680);
     if(ticks==TICKS) finish();
 }

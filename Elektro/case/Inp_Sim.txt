@@ -7,13 +7,17 @@ FAST                            !  Time Mode (FAST, REAL, EXTERNAL, or NOS3)
 FALSE  !  Graphics Front End?
 NONE                 ! Command script (embedded controller)
 **************************  Reference Orbits  **************************
-2                    ! Number of Reference Orbits
+4                    ! Number of Reference Orbits
 TRUE Orb_5.txt       ! ELEKTRO-L 5
 TRUE Orb_4.txt       ! ELEKTRO-L 4
+TRUE Orb_3.txt ! ELEKTRO-L 3
+TRUE Orb_H9.txt ! HIMAWARI-9
 *****************************  Spacecraft  *****************************
-2                    ! Number of Spacecraft
+4                    ! Number of Spacecraft
 TRUE 0 SC_Simple1.txt         !  Existence, RefOrb, Input file for SC 0
 TRUE 1 SC_Simple2.txt         !  Existence, RefOrb, Input file for SC 1
+TRUE 2 SC_Simple3.txt ! SC2
+TRUE 3 SC_Simple4.txt ! SC3
 ***************************** Environment  *****************************
 12 19 2026                      !  Date (UTC) (Month, Day, Year)
 11 00 00.00                      !  Time (UTC) (Hr,Min,Sec)
