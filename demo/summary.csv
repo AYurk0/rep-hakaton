@@ -1,0 +1,3 @@
+satellite,min_soc_pct,min_audit_pct,max_H_Nms,max_torque_Nm,eclipse_samples,samples
+5,80.2379723,80.2386177,1.7204981,0.1400000,0,468001
+4,80.2446610,80.2453027,1.7393005,0.1400000,0,468001

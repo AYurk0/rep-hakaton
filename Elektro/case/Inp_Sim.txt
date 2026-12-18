@@ -1,0 +1,96 @@
+<<<<<<<<<<<<<<<<<  42: The Mostly Harmless Simulator  >>>>>>>>>>>>>>>>>
+************************** Simulation Control **************************
+FAST                            !  Time Mode (FAST, REAL, EXTERNAL, or NOS3)
+46800.0     0.1                  !  Sim Duration, Step Size [sec]
+1.0                            !  File Output Interval [sec]
+0                               !  RNG Seed
+FALSE  !  Graphics Front End?
+NONE                 ! Command script (embedded controller)
+**************************  Reference Orbits  **************************
+2                    ! Number of Reference Orbits
+TRUE Orb_5.txt       ! ELEKTRO-L 5
+TRUE Orb_4.txt       ! ELEKTRO-L 4
+*****************************  Spacecraft  *****************************
+2                    ! Number of Spacecraft
+TRUE 0 SC_Simple1.txt         !  Existence, RefOrb, Input file for SC 0
+TRUE 1 SC_Simple2.txt         !  Existence, RefOrb, Input file for SC 1
+***************************** Environment  *****************************
+12 19 2026                      !  Date (UTC) (Month, Day, Year)
+11 00 00.00                      !  Time (UTC) (Hr,Min,Sec)
+37.0                            !  Leap Seconds (sec)
+USER                            !  F10.7, Ap (USER, NOMINAL or TWOSIGMA)
+230.0                           !  USER-provided F10.7
+100.0                           !  USER-provided Ap 
+IGRF                            !  Magfield (NONE,DIPOLE,IGRF)
+8   8                           !  IGRF Degree and Order (<=10)
+8   8                           !  Earth Gravity Model N and M (<=18)
+2   0                           !  Mars Gravity Model N and M (<=18)
+2   0                           !  Luna Gravity Model N and M (<=18)
+FALSE   FALSE                   !  Aerodynamic Forces & Torques (Shadows)
+FALSE                           !  Gravity Gradient Torques
+FALSE   FALSE                   !  Solar Pressure Forces & Torques (Shadows)
+FALSE                           !  Residual Magnetic Moment Torques
+FALSE                           !  Gravity Perturbation Forces
+FALSE                           !  Thruster Plume Forces & Torques
+FALSE                           !  Contact Forces and Torques
+FALSE                           !  CFD Slosh Forces and Torques
+FALSE                           !  Albedo Effect on CSS Measurements
+FALSE                           !  Output Environmental Torques to Files
+********************* Celestial Bodies of Interest *********************
+MEAN                            !  Ephem Option (MEAN, DE430, DE440)
+TRUE                            !  Mercury
+TRUE                            !  Venus
+TRUE                            !  Earth and Luna
+TRUE                            !  Mars and its moons
+TRUE                            !  Jupiter and its moons
+TRUE                            !  Saturn and its moons
+TRUE                            !  Uranus and its moons
+TRUE                            !  Neptune and its moons
+TRUE                            !  Pluto and its moons
+FALSE                           !  Asteroids and Comets
+***************** Lagrange Point Systems of Interest ******************
+TRUE                            !  Earth-Moon
+FALSE                           !  Sun-Earth
+FALSE                           !  Sun-Jupiter
+************************* Ground Stations ***************************
+40                     ! Number of Ground Stations
+TRUE EARTH 41.0 65.0 "Arkhangelsk"   ! 0
+TRUE EARTH 34.0 62.0 "Petrozavodsk"   ! 1
+TRUE EARTH 25.0 60.0 "Helsinki"   ! 2
+TRUE EARTH 38.0 56.0 "Moscow"   ! 3
+TRUE EARTH 30.0 60.0 "St. Petersburg"   ! 4
+TRUE EARTH 44.0 56.0 "Nizhny Novgorod"   ! 5
+TRUE EARTH 39.0 52.0 "Voronezh"   ! 6
+TRUE EARTH 40.0 47.0 "Rostov-on-Don"   ! 7
+TRUE EARTH 48.0 46.0 "Astrakhan"   ! 8
+TRUE EARTH 50.0 40.0 "Baku"   ! 9
+TRUE EARTH 28.0 -26.0 "Johannesburg"   ! 10
+TRUE EARTH 18.0 -34.0 "Cape Town"   ! 11
+TRUE EARTH 33.0 -26.0 "Maputo"   ! 12
+TRUE EARTH 15.0 -4.0 "Kinshasa"   ! 13
+TRUE EARTH 23.0 -15.0 "Mongu"   ! 14
+TRUE EARTH 28.0 -15.0 "Lusaka"   ! 15
+TRUE EARTH 26.0 -18.0 "Livingstone"   ! 16
+TRUE EARTH 25.0 1.0 "Kisangani"   ! 17
+TRUE EARTH 26.0 -3.0 "Kindu"   ! 18
+TRUE EARTH 24.0 -6.0 "Mbuji-Mayi"   ! 19
+TRUE EARTH 141.0 -3.0 "Jayapura"   ! 20
+TRUE EARTH 147.0 -9.0 "Port Moresby"   ! 21
+TRUE EARTH 131.0 -12.0 "Darwin"   ! 22
+TRUE EARTH 133.0 -16.0 "Daly Waters"   ! 23
+TRUE EARTH 128.0 -4.0 "Ambon"   ! 24
+TRUE EARTH 131.0 -1.0 "Sorong"   ! 25
+TRUE EARTH 124.0 -10.0 "Kupang"   ! 26
+TRUE EARTH 127.0 1.0 "Ternate"   ! 27
+TRUE EARTH 126.0 7.0 "Davao"   ! 28
+TRUE EARTH 139.0 -21.0 "Mount Isa"   ! 29
+TRUE EARTH 140.0 36.0 "Tokyo"   ! 30
+TRUE EARTH 136.0 35.0 "Osaka"   ! 31
+TRUE EARTH 127.0 38.0 "Seoul"   ! 32
+TRUE EARTH 121.0 31.0 "Shanghai"   ! 33
+TRUE EARTH 132.0 43.0 "Vladivostok"   ! 34
+TRUE EARTH 135.0 48.0 "Khabarovsk"   ! 35
+TRUE EARTH 151.0 60.0 "Magadan"   ! 36
+TRUE EARTH 121.0 15.0 "Manila"   ! 37
+TRUE EARTH 143.0 47.0 "Yuzhno-Sakhalinsk"   ! 38
+TRUE EARTH 128.0 50.0 "Blagoveshchensk"   ! 39
