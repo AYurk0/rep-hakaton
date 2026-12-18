@@ -28,3 +28,5 @@ if(WIN32 AND 42GUI)
     target_link_libraries(42sh PRIVATE "${glut}/lib/${arch}libfreeglut.a")
     configure_file("${glut}/bin/${arch}freeglut.dll" "${shell}/42core/freeglut.dll" COPYONLY)
 endif()
+
+target_compile_definitions(42sh PRIVATE ELEKTRO_REPORT)

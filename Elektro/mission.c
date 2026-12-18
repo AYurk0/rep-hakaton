@@ -220,3 +220,7 @@ void stepAudit(void){
     if(ticks%4680==0) printf("PROGRESS %d\n",ticks/4680);
     if(ticks==TICKS) finish();
 }
+
+int elektroGoal(int index){
+    return target(index,(int)lround(SimTime*10));
+}

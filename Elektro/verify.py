@@ -76,6 +76,28 @@ for r in rows:
     for t in range(ticks(r["from_UTC"]), ticks(r["to_UTC"])+1):
         schedule.setdefault(t, []).append((int(r["satellite"]), point))
 
+# Paired Report+ files. Local +Z points toward Earth's centre.
+vectors = {}
+epoch = int(datetime.fromisoformat("2026-12-19T11:00:00+00:00").timestamp())
+for sc in (0,1):
+    with (root/f"bodyAxisL_SC{sc}.42").open() as body, (root/f"pVecL_SC{sc}.42").open() as goal:
+        for a,p in zip(body,goal,strict=True):
+            ta,*axis_l = map(float,a.split())
+            tp,*goal_l = map(float,p.split())
+            require(ta==tp and len(axis_l)==len(goal_l)==3,"paired vectors")
+            key=(str(5-sc),round((ta-epoch)*10))
+            if key not in seen:
+                continue
+            require(key not in vectors and all(abs(math.hypot(*v)-1)<1e-10 for v in (axis_l,goal_l)),"invalid vector")
+            vectors[key]=(axis_l,goal_l)
+require(set(vectors)==seen,"missing .42 samples")
+def intersect(v,r):
+    b = r*v[2]
+    d = b*b-r*r+1
+    require(b>0 and d>=0,"local ray misses Earth")
+    return [x*(b-math.sqrt(d)) for x in v]
+angles={}
+worst_local=0
 worst_km = 0
 with (root/"replay.js").open() as stream:
     for line in stream:
@@ -96,6 +118,22 @@ with (root/"replay.js").open() as stream:
             hit = [x+distance*y for x,y in zip(pos,axis)]
             error = 2*6378.145*math.asin(math.dist(hit,point)/2)
             require(error<=11, "camera miss")
+            key=(str(satellite),frame[0])
+            a,p=vectors[key]
+            angles[key]=math.degrees(math.acos(max(-1,min(1,dot(a,p)))))
+            require(abs(math.dist(a,p)-math.dist(axis,direction))<5e-9,"wrong line of sight")
+            radius=math.hypot(*pos)
+            local=2*6378.145*math.asin(math.dist(intersect(a,radius),intersect(p,radius))/2)
+            require(local<=11 and abs(local-error)<0.001,"local error "+str((key,local,error)))
+            worst_local=max(worst_local,local)
             worst_km = max(worst_km,error)
 require(not schedule, "missing frames")
 print(f"Reconstructed maximum error from recorded axes: {1000*worst_km:.2f} m")
+
+print(f"Report+ PASS: {len(rows)}/40, {len(angles)} pairs, peak {max(angles.values()):.9f} deg, {1000*worst_local:.3f} m")
+with (root/"angles.csv").open("w",newline="") as out:
+    w=csv.writer(out)
+    w.writerow(["city","sc","from_UTC","to_UTC","pairs","peak_deg"])
+    for row in rows:
+        series=[angles[row["satellite"],t] for t in range(ticks(row["from_UTC"]),ticks(row["to_UTC"])+1)]
+        w.writerow([row["city"],5-int(row["satellite"]),row["from_UTC"],row["to_UTC"],len(series),max(series)])
