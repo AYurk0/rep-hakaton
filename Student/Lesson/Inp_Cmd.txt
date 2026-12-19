@@ -1,0 +1,5 @@
+<<<< 42 Command Script >>>>
+1.0 SC[0] FswTag = POINT_FSW
+1.0 Point SC[0].B[0] Primary Vector [0 0 1] at GroundStation[3]
+400.0 Point SC[0].B[0] Primary Vector [0 0 1] at GroundStation[4]
+EOF

@@ -49,13 +49,7 @@ void customReport(void){
     for(int i=0;i<Nsc;i++){
         PointingOrientationType * pointMode =
             SC2PointingOrientation(&SC[i]);
-#ifdef ELEKTRO_REPORT
-        extern int elektroGoal(int);
-        int goal = elektroGoal(i);
-        if (SimTime <= STOPTIME && (OutFlag || goal >= 0)){
-#else
         if (OutFlag){
-#endif
             /* --- 2. Расчёт необходимых параметров - если возможно --- */
             /* --- Считаем только в режиме наведения на точку --- */
             double CN[3][3] = {{SC[0].CLN[0][0],SC[0].CLN[0][1],SC[0].CLN[0][2]},
@@ -69,45 +63,26 @@ void customReport(void){
                 //CN = SC[0].CLN;
             }
             double CBN[3][3] = {0};
-#ifdef ELEKTRO_REPORT
-            memcpy(CN, SC[i].CLN, sizeof CN);
-#endif
             Q2C(SC[i].B[0].qn, CBN);
 
             static uint8_t axis = 2; //2 -Y
             MxV(CN, CBN[axis], bodyAxisInFindFrame);
             double vecFromScToGoalN[3] = {0};
-#ifdef ELEKTRO_REPORT
-            /* +Z camera and line of sight in this vehicle's local frame.
-               No target in standby: zero vector, angle undefined. */
-            memset(pVecInFindFrame,0,sizeof pVecInFindFrame);
-            latDeg = lngDeg = 0;
-            if(goal>=0){
-                double g[3];
-                MTxV(World[EARTH].CWN,GroundStation[goal].PosW,g);
-                for(int j=0;j<3;j++) vecFromScToGoalN[j]=g[j]-SC[i].PosN[j];
-                UNITV(vecFromScToGoalN);
-                MxV(CN,vecFromScToGoalN,pVecInFindFrame);
-                latDeg=GroundStation[goal].lat;
-                lngDeg=GroundStation[goal].lng;
-            }
-#else
             if(pointMode && wasInitPointMode(pointMode)){
                 getGoalVecN(pointMode, vecFromScToGoalN);
                 MxV(CN, vecFromScToGoalN, pVecInFindFrame);
                 lagLngPointing(&SC[i], SC[i].AC.Cmd.PriVec.R, &latDeg, &lngDeg);
             }
-#endif
             double orbAng[3] = {0};
             calcOrbAng(&SC[i], CN, 123, orbAng);
             /* --- 3. Запись в файлы (одна строка за вызов) --- */
             double unixTime = CivilTime + SEC_2000_1970;
-            fprintf(bodyAxisFiles[i], "%.6f %.15f %.15f %.15f\n", unixTime,
+            fprintf(bodyAxisFiles[i], "%lf %lf %lf %lf\n", unixTime,
                     bodyAxisInFindFrame[0],
                     bodyAxisInFindFrame[1],
                     bodyAxisInFindFrame[2]);
 
-            fprintf(pVecFiles[i], "%.6f %.15f %.15f %.15f\n", unixTime,
+            fprintf(pVecFiles[i], "%lf %lf %lf %lf\n", unixTime,
                     pVecInFindFrame[0],
                     pVecInFindFrame[1],
                     pVecInFindFrame[2]);
