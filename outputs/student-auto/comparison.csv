@@ -1,0 +1,4 @@
+case,total,unique,repeats,SC0,SC1,SC2,SC3,min_soc_pct,skipped,native_match
+Fast,2793,40,2753,667,465,715,946,80.1650696,826,True
+Steady,2852,40,2812,652,563,744,893,80.1650696,501,True
+Mixed,2920,40,2880,667,563,744,946,80.1650696,567,True

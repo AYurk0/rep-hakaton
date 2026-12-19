@@ -1,0 +1,28 @@
+{
+  "total": 2920,
+  "unique": 40,
+  "repeats": 2880,
+  "by_sc": [
+    667,
+    563,
+    744,
+    946
+  ],
+  "rejected": [
+    169,
+    273,
+    92,
+    33
+  ],
+  "min_soc": [
+    80.1650696,
+    80.3921585,
+    80.1744156,
+    80.3921585
+  ],
+  "first_sweep_utc": "11:33:46.8",
+  "max_error_bound_km": 10.999831664031626,
+  "max_nadir": 8.5753257,
+  "checked_pairs": 294920,
+  "matched_stock": true
+}
