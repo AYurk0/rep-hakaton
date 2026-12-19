@@ -65,7 +65,15 @@ function spacecraft(){
 const names=["Электро-Л №5","Электро-Л №4","Электро-Л №3","Himawari-9"];
 const vehicles=names.map(()=>spacecraft());
 const cityLabel=tag();
-const cities=targets42.sort((a,b)=>a[5]-b[5]).map(([id,name,lon,lat,k,start,a,b,pass],index)=>{
+// Render one marker per city. Index the visit history separately.
+const events=targets42.map(([id,name,lon,lat,k,start,a,b,pass])=>({id,name,lon,lat,k,start,a,b,pass})).sort((x,y)=>x.b-y.b);
+const timelines=names.map((_,k)=>events.filter(e=>e.k===k));
+function completed(list,t){
+  let l=0,h=list.length;
+  while(l<h){const m=(l+h)>>1;if(list[m].b<=t)l=m+1;else h=m;}
+  return l;
+}
+const cities=targets42.slice(0,40).sort((a,b)=>a[5]-b[5]).map(([id,name,lon,lat,k,start,a,b,pass],index)=>{
   const point=direction(lon,lat);
   const marker=new THREE.Mesh(new THREE.SphereGeometry(1,12,8),new THREE.MeshBasicMaterial());
   marker.position.copy(point).multiplyScalar(1.005);
@@ -77,7 +85,7 @@ const cities=targets42.sort((a,b)=>a[5]-b[5]).map(([id,name,lon,lat,k,start,a,b,
   button.append(status);
   button.onclick=()=>jump(index);
   ui("list").append(button);
-  return {id,name,lon,lat,k,start,a,b,pass,point,marker,button,status};
+  return {id,name,lon,lat,k,start,a,b,pass,point,marker,button,status,history:events.filter(e=>e.id===id)};
 });
 function utc(t){
   const seconds=39600+Math.floor(t/10);
@@ -102,7 +110,10 @@ function view(name){
 for(const key of ["all","closeup","follow"])ui(key).onclick=()=>view(key);
 view("all");
 function jump(i){
-  selected=(i+cities.length)%cities.length; tick=cities[selected].start;
+  selected=(i+cities.length)%cities.length;
+  const h=cities[selected].history;
+  tick=(h[completed(h,tick)]||h[0]).start;
+  if(tick>limit())tick=h[0].start;
   if(mode==="closeup")view("follow");
 }
 ui("prev").onclick=()=>jump(selected-1);
@@ -173,8 +184,8 @@ function updateVehicle(v,k,row,active,holding){
     v.spot.scale.setScalar(5*scale);
   }
 }
-const endTick=Math.max(...cities.map(c=>c.b));
-const limit=()=>ui("skip").checked?endTick:468000;
+const endTick=events.at(-1).b;
+const limit=()=>ui("skip").checked?events[39].b:468000;
 ui("skip").onchange=()=>{ui("seek").max=limit();tick=Math.min(tick,limit());};
 ui("skip").onchange();
 let previous=performance.now();
@@ -186,8 +197,9 @@ function render(now){
 
     if(tick===limit())play(false);
   }
-  const live=cities.filter(c=>c.start<=tick && Math.floor(tick)<=c.b);
-  const city=live.includes(cities[selected])?cities[selected]:(live[0]||cities.at(-1));
+  const live=timelines.map(list=>list[completed(list,Math.floor(tick)-1)]).filter(e=>e&&e.start<=tick);
+  const city=cities.find(c=>c===cities[selected]&&live.some(e=>e.id===c.id)) ||
+    cities.find(c=>c.id===live[0]?.id) || cities[selected] || cities[0];
   const active=live.length>0;
   if(selected!==cities.indexOf(city)){
     selected=cities.indexOf(city);
@@ -211,20 +223,22 @@ function render(now){
   for(const c of cities){
     const passed=c.pass&&tick>=c.b;
     if(passed)done++;
-    const current=live.includes(c);
+    const current=live.some(e=>e.id===c.id);
     c.marker.material.color.setHex(current?0xffbe55:passed?0x42ebbf:0xc2dcff);
     c.marker.scale.setScalar((current?5:mode==="all"?1.8:3.3)*scale);
     c.button.classList.toggle("current",current);
     c.button.classList.toggle("passed",!!passed);
-    c.status.textContent=passed?"✓":utc(c.a);
+    c.status.textContent=passed?"× "+completed(c.history,tick):utc(c.a);
   }
   if(active)positionLabel(cityLabel,city.point,city.name,10);else cityLabel.hidden=true;
   ui("detail").textContent=live.length?live.slice().sort((a,b)=>a.k-b.k).map(c=>{
     const e=row[41+c.k],dist=e<0?"вне диска":e.toFixed(2)+" км";
     return names[c.k]+" · "+c.name+" · "+(tick>=c.a?"Съёмка":"Разворот")+" · "+dist;
-  }).join("\n"):"Съёмка завершена · ориентация на Солнце";
+  }).join("\n"):"Нет активных зачётных интервалов";
   ui("clock").textContent=utc(tick)+" UTC";
   ui("done").textContent=done+" / 40";
+  const n=completed(events,tick);
+  ui("visits").textContent=n.toLocaleString("ru-RU")+" наведений · "+(n-done).toLocaleString("ru-RU")+" повторов";
   ui("seek").value=tick;
   renderer.render(scene,camera);
   requestAnimationFrame(render);

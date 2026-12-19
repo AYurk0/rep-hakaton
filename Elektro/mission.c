@@ -6,7 +6,11 @@ extern double BatteryPercent(struct SCType *S,double *pin,double *pout);
 enum { NS=4, NT=40, TICKS=468000 };
 static const int sat[NS]={5,4,3,9};
 static const double damp=4.0, brake=1.35;
-static int cursor[NS],started[NT];
+static int cursor[NS],started[NS];
+static const int pair[NS][2]={{3,4},{35,39},{0,1},{30,31}};
+typedef struct {int k,id,start,begin,end; double error,angle,elev,soc;} Visit;
+static Visit visits[NS*TICKS/101+NS];
+static int count;
 static const int order[NS][10]={
     {9,8,7,6,3,5,4,2,1,0},
     {37,33,32,31,30,34,39,35,38,36},
@@ -19,14 +23,14 @@ typedef struct {
 } Vehicle;
 typedef struct { int length,begin; double maxErr,maxAngle,minElev,minSoc; } Hold;
 static Vehicle state[NS];
-static Hold live[NT],best[NT];
+static Hold live[NS];
 static FILE *power,*samples,*replay;
 static int ticks;
 static int target(int s,int t);
 static double pointingError[NS];
 /* Earth-fixed position (Earth radii), camera +Z, panel +X and battery. */
 static void recordFrame(double *charges){
-    if(ticks%100 && ticks>6000) return;
+    if(ticks%5 && ticks>1800) return;
     fprintf(replay,"[%d",ticks);
     for(int k=0;k<NS;k++){
         struct SCType *s=&SC[k];
@@ -47,7 +51,9 @@ static void check(int ok,const char *msg){
 }
 static double clip(double x,double m){return x>m?m:(x< -m?-m:x);}
 static int target(int s,int t){
-    return cursor[s]<10?order[s][cursor[s]]:-1;
+    if(cursor[s]<10) return order[s][cursor[s]];
+    for(int k=0;k<NS;k++) if(cursor[k]<10) return -1;
+    return pair[s][cursor[s]%2];
 }
 static void reference(struct SCType *s,int id,double c[3][3]){
     double g[3];
@@ -55,16 +61,8 @@ static void reference(struct SCType *s,int id,double c[3][3]){
         MTxV(World[EARTH].CWN,GroundStation[id].PosW,g);
         for(int i=0;i<3;i++) c[2][i]=g[i]-s->PosN[i];
         UNITV(c[2]); /* camera +Z */
-        /* Parallel transport of +X from initial attitude, without a commanded roll. */
-        static double pole[NS][3];
-        double *x=pole[s->ID];
-        if(MAGV(x)<0.5){
-            double *z=s->B[0].CN[2], *old=s->B[0].CN[0];
-            double d=VoV(old,c[2])/(1+VoV(z,c[2]));
-            for(int j=0;j<3;j++) x[j]=old[j]-d*(z[j]+c[2][j]);
-        }
-        VxV(c[2],s->ID>=2?s->svn:x,c[1]); UNITV(c[1]);
-        VxV(c[1],c[2],c[0]); /* fixed roll reference during imaging */
+        VxV(c[2],s->svn,c[1]); UNITV(c[1]);
+        VxV(c[1],c[2],c[0]); /* panel tracks projected Sun */
     } else {
         CopyUnitV(s->svn,c[0]);
         for(int i=0;i<3;i++) g[i]=-s->PosN[i];
@@ -74,6 +72,15 @@ static void reference(struct SCType *s,int id,double c[3][3]){
 }
 /* 42shell callback. Replace the passive logic with a sampled wheel controller.
    Only AC.Whl[].Tcmd is set. Body attitude and states come from OneBodyRK4. */
+/* For a double integrator with piecewise constant torque, solve for
+   next velocity so n steps of limited braking end at rest at the goal.
+   Replan each FSW sample from the measured rates and attitude. */
+static double slewAccel(double e,double v,double a,double dt){
+    double x=e-0.5*dt*v;
+    double n=fmax(1,ceil(sqrt(0.25+2*fabs(x)/(a*dt*dt))-0.5));
+    double next=fabs(x)/(n*dt)+0.5*(n-1)*a*dt;
+    return clip((copysign(next,x)-v)/dt,a);
+}
 void teamControl(struct SCType *s){
     check(Nsc==NS && Ngnd==NT && s->ID>=0 && s->ID<NS && s->Nw==3,"Unexpected scenario");
     if(++s->FswSampleCounter>=s->FswMaxCounter){
@@ -103,6 +110,10 @@ void teamControl(struct SCType *s){
             double speed=fmin(0.115,sqrt(brake*acc*fabs(e)));
             double wcmd=omega[i]+clip((s->ID==2?1.25:1.45)*e,speed);
             double torque=b->I[i][i]*damp*(wcmd-b->wn[i])+gy[i];
+            if(cursor[s->ID]>=10 && id>=0){
+                double a=slewAccel(e,b->wn[i]-omega[i],acc*0.99,s->FswSampleTime);
+                torque=b->I[i][i]*a+gy[i];
+            }
             s->AC.Whl[i].Tcmd=-clip(torque,s->Whl[i].Tmax);
         }
     }
@@ -145,7 +156,7 @@ void startAudit(void){
 }
 static void observe(int k,int id,double soc){
     struct SCType *s=&SC[k];
-    if(!started[id]) started[id]=ticks;
+    if(!started[k]) started[k]=ticks;
     double r[3],a[3],l[3],x[3],cross[3],*g=GroundStation[id].PosW;
     double R=World[EARTH].rad;
     MxV(World[EARTH].CWN,s->PosN,r);
@@ -166,12 +177,12 @@ static void observe(int k,int id,double soc){
     pointingError[k]=err;
     fprintf(samples,"%.1f,%d,%d,%.9f,%.8f,%.8f,%ld,%.7f,%d\n",
             SimTime,sat[k],id,err,angle,elev,(long)s->Eclipse,soc,ok);
-    Hold *h=&live[id];
+    Hold *h=&live[k];
     if(!ok){h->length=0;return;}
     if(!h->length || h->begin+h->length!=ticks) *h=(Hold){0,ticks,0,0,90,1e6};
     h->length++; h->maxErr=fmax(err,h->maxErr); h->maxAngle=fmax(angle,h->maxAngle);
     h->minElev=fmin(elev,h->minElev); h->minSoc=fmin(soc,h->minSoc);
-    if(h->length>best[id].length) best[id]=*h;
+
 }
 static void utcString(int tick,char *buf){
     int t=tick/10+39600;
@@ -191,27 +202,24 @@ static void finish(void){
         valid &= v.minSoc>=10 && v.minShadow>=10 && v.peakH<=5.000001 && v.peakT<=0.140001;
     }
     fprintf(f,"id,city,lon,lat,satellite,from_UTC,to_UTC,hold_s,max_error_km,max_nadir_deg,min_elevation_deg,min_soc_pct,pass,longest_s,acquired\n");
-    for(int id=0;id<NT;id++){
-        Hold h=best[id]; int acquired=h.length>=101; char start[24]="-",end[24]="-";
-        int dt=h.length?h.length-1:0;
-        if(h.length){utcString(h.begin,start);utcString(h.begin+dt,end);}
-        int pass=valid && dt>=100;
-        int k=0,slot=0;
-        while(k<NS && order[k][slot]!=id) if(++slot==10){k++;slot=0;}
-        check(k<NS,"Missing target");
+    int seen[NT]={0};
+    for(int i=0;i<count;i++){
+        Visit v=visits[i]; int id=v.id;
+        char a[24],b[24]; utcString(v.begin,a); utcString(v.end,b);
+        if(!seen[id]++) n++;
+        fprintf(f,"%d,%s,%.0f,%.0f,%d,%s,%s,10.0,%.8f,%.8f,%.8f,%.8f,%d,10.0,1\n",
+            id,GroundStation[id].Label,GroundStation[id].lng,GroundStation[id].lat,
+            sat[v.k],a,b,v.error,v.angle,v.elev,v.soc,valid);
         fprintf(replay,"[%d,\"%s\",%.8f,%.8f,%d,%d,%d,%d,%d],\n",
-                id,GroundStation[id].Label,GroundStation[id].lng,GroundStation[id].lat,
-                k,started[id],h.begin,h.begin+dt,pass);
-        n+=pass;
-        fprintf(f,"%d,%s,%.0f,%.0f,%d,%s,%s,%.1f,%.7f,%.6f,%.6f,%.6f,%d,%.1f,%d\n",
-            id,GroundStation[id].Label,GroundStation[id].lng,GroundStation[id].lat,sat[k],
-            start,end,dt*.1,h.maxErr,h.maxAngle,h.minElev,h.minSoc,pass,best[id].length?(best[id].length-1)*.1:0.,acquired);
+            id,GroundStation[id].Label,GroundStation[id].lng,GroundStation[id].lat,
+            v.k,v.start,v.begin,v.end,valid);
     }
     fprintf(replay,"];\n");
     check(!ferror(replay) && fclose(replay)==0,"Replay write failed");
     check(!ferror(stats)&&!ferror(f),"Report write failed");
     fclose(stats);fclose(f);
-    printf("%s %d/40\n",n==40?"PASS":"CHECK",n);
+    printf("%s %d/40 visits=%d\n",valid&&n==40?"PASS":"CHECK",n,count);
+    check(valid && n==40,"Invalid run");
 }
 void stepAudit(void){
     ++ticks; check(lround(SimTime*10)==ticks,"Nonuniform time");
@@ -225,9 +233,13 @@ void stepAudit(void){
     recordFrame(charges);
     for(int k=0;k<NS;k++){
         int id=target(k,ticks);
-        if(id>=0 && live[id].length>=101) cursor[k]++;
+        Hold h=live[k];
+        if(id>=0 && h.length==101){
+            visits[count++]=(Visit){k,id,started[k],h.begin,ticks,h.maxErr,h.maxAngle,h.minElev,h.minSoc};
+            cursor[k]++; started[k]=0; live[k]=(Hold){0};
+        }
     }
-    if(ticks%4680==0) printf("PROGRESS %d\n",ticks/4680);
+    if(ticks%4680==0){printf("PROGRESS %d visits=%d\n",ticks/4680,count); fflush(stdout);}
     if(ticks==TICKS) finish();
 }
 

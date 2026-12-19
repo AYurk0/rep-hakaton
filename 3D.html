@@ -34,17 +34,17 @@ input{flex:1;min-width:100px;accent-color:#64e3cd;cursor:pointer}
 #play{min-width:96px}
 @media(max-width:850px){main{grid-template-columns:1fr 200px}header small,#hint,#list small{display:none}header,footer{padding:8px;gap:6px}button,select{padding:6px;font-size:13px}#detail{bottom:8px;font-size:12px}nav{left:6px}}
 </style>
-<header><strong>ORBIT<span style="color:#64e3cd">42</span></strong> <small>19 декабря 2026 · 4 аппарата</small>
+<header><strong>ORBIT<span style="color:#64e3cd">42</span></strong> <small>19.12.2026</small><strong id="visits"></strong>
 <time style="margin-left:auto" id="clock"></time></header>
 <main><section id="stage">
 <nav><button id="all">Орбиты</button><button id="closeup">Земля</button><button id="follow">За целью</button></nav>
-<div id="detail"></div><div id="hint">Вращение мышью · Колесо для масштаба · Аппараты увеличены</div>
+<div id="detail"></div><div id="hint">Вращение мышью · Колесо для масштаба · Аппараты увеличены · Ошибка по ближайшему кадру</div>
 </section>
-<aside><div class="line">Снято целей <span id="done"></span></div><div id="list"></div></aside></main>
+<aside><div class="line">Городов <span id="done"></span></div><div id="list"></div></aside></main>
 <footer><button id="play">Пауза</button><button id="prev" title="Предыдущая цель">◀</button><button id="next" title="Следующая цель">▶</button>
 <select id="speed" aria-label="Скорость"><option selected>1</option><option>5</option><option>20</option><option>60</option><option>600</option></select>
 <input id="seek" aria-label="Время" type="range" min="0" max="468000" step="1">
-<label><input id="skip" type="checkbox" checked> Только съёмка</label></footer>
+<label><input id="skip" type="checkbox"> Первые 40</label></footer>
 <script src="three.min.js"></script>
 <script src="demo/replay.js"></script>
 <script src="earth-texture.js"></script>

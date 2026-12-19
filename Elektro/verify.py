@@ -1,140 +1,91 @@
-"""Optional independent check of CSV rows. Only the Python 3 standard library."""
-import csv
-import sys
+"""Audit every exposure against native Report+ vectors and the original limits."""
+import csv, math, sys
 from pathlib import Path
-from collections import defaultdict
-from datetime import datetime
-
-root = Path(sys.argv[1]) if len(sys.argv)>1 else Path(__file__).resolve().parents[1]/"42core"/"ElektroRun"
-
-def read(name):
-    with (root/name).open(encoding="ascii", newline="") as f:
-        return list(csv.DictReader(f))
-
-def ticks(time):
-    d = datetime.strptime(time, "%H:%M:%S.%f")
-    return ((d.hour-11)*3600+d.minute*60+d.second)*10+d.microsecond//100000
-
-def require(condition, msg):
-    if not condition:
-        raise ValueError(msg)
-
-groups=defaultdict(list)
-for row in read("samples.csv"):
-    groups[int(row["id"])].append(row)
-rows=read("result.csv")
-require(len(rows)==40 and {int(r['id']) for r in rows}==set(groups)==set(range(40)), "target IDs")
+from collections import Counter
+root=Path(sys.argv[1]) if len(sys.argv)>1 else Path(__file__).resolve().parents[1]/'42core'/'ElektroRun'
 sat=(5,4,3,9)
-power=read("summary.csv")
-require(len(power)==4 and {r["satellite"] for r in power}==set(map(str,sat)), "satellite IDs")
+def require(cond,msg):
+    if not cond: raise ValueError(msg)
+def rows(name):
+    with (root/name).open() as f: return list(csv.DictReader(f))
+def tick(s):
+    h,m,t=s.split(':')
+    return ((int(h)-11)*3600+int(m)*60)*10+round(float(t)*10)
+def hit(v,r):
+    b=r*v[2]
+    d=b*b-r*r+1
+    require(b>0 and d>=0,'camera missed Earth')
+    u=b-math.sqrt(d)
+    return (u*v[0],u*v[1],u*v[2])
+power=rows('summary.csv')
+require(len(power)==4 and {int(r['satellite']) for r in power}==set(sat),'fleet')
 for r in power:
-    require(int(r["samples"])==468001 and int(r["eclipse_samples"])==0, "time or eclipse")
-    require(10<=float(r["min_soc_pct"])<=100 and float(r["min_audit_pct"])>=10, "battery")
-    require(float(r["max_H_Nms"])<=5 and float(r["max_torque_Nm"])<=0.14,"wheels")
-seen=set()
-for r in rows:
-    id_=int(r["id"])
-    group=groups[id_]
-    require(len(group)>=101 and r['acquired']=='1', r["city"])
-    a,b=ticks(r["from_UTC"]),ticks(r["to_UTC"])
-    require(0<=a<b<468000 and b-a==100, "window")
-    worst=0
-    longest=run=0
-    for i,rec in enumerate(group):
-        t=round(float(rec["seconds"])*10)
-        require(t==b-len(group)+1+i and rec["satellite"]==r["satellite"], "time or satellite")
-        error=float(rec["error_km"])
-        ok=(0<=error<=11 and 0<=float(rec["nadir_deg"])<=35 and
-            float(rec["elevation_deg"])>0 and rec["eclipse"]=="0" and float(rec["soc_pct"])>=10)
-        require(ok==bool(int(rec["valid"])), "score flag")
-        run=run+1 if ok else 0
-        longest=max(run,longest)
-        if a<=t<=b:
-            key=(r['satellite'],t)
-            require(ok and key not in seen, r["city"]+" conflict or loss of lock")
-            seen.add(key)
-            worst=max(worst,error)
-    require(abs(worst-float(r["max_error_km"]))<1e-7, "error summary")
-    require(longest>=101 and longest-1==round(10*float(r["longest_s"])), "hold")
-require(len(seen)==40*101, "number of observations")
-print("PASS: 40 distinct targets, 4040 exposure samples, no scheduling conflicts.")
-
-# Independently intersect the recorded camera axis with the 42 Earth sphere.
+    require(int(r['samples'])==468001 and min(float(r[k]) for k in ('min_soc_pct','min_audit_pct'))>=10,'power')
+    require(float(r['max_H_Nms'])<=5.000001 and float(r['max_torque_Nm'])<=.140001,'wheels')
+visits=rows('result.csv')
+require({int(r['id']) for r in visits[:40]}==set(range(40)),'first pass')
+prev={}
+ends={}
+checks={k:{} for k in sat}
+for j,r in enumerate(visits):
+    k=int(r['satellite']); i=int(r['id'])
+    a,b=tick(r['from_UTC']),tick(r['to_UTC'])
+    require(r['pass']=='1' and 0<=i<40 and 0<=a<b<=468000 and b-a==100,'visit')
+    require(a>ends.get(k,-1) and a>ends.get(('city',i),-1) and prev.get(k)!=i,'overlap or continuous repeat')
+    prev[k]=i
+    ends[k]=ends['city',i]=b
+    checks[k][a]=[i,j,0,0.,0.,0.]
+active={}
+with (root/'samples.csv').open() as f:
+    next(f)
+    for line in f:
+        sec,s,i,e,n,el,shadow,soc,valid=line.split(',')
+        k=int(s); t=round(float(sec)*10)
+        if t in checks[k]: active[k]=checks[k][t]
+        if k not in active: continue
+        v=active[k]
+        require(int(i)==v[0] and checks[k].get(t-v[2]) is v and 0<=float(e)<=11 and 0<=float(n)<=35 and float(el)>0 and shadow=='0' and float(soc)>=10 and int(valid)==1,'geometry')
+        v[2]+=1
+        v[3]=max(v[3],float(e))
+        if v[2]==101:
+            require(abs(v[3]-float(visits[v[1]]['max_error_km']))<1e-7,'error summary')
+            del active[k]
+# Interpolate radius only. The camera and target directions come from .42 at 10 Hz.
 import json
-import math
-
-def dot(u, v):
-    return sum(x*y for x,y in zip(u,v))
-
-def unit(v):
-    length = math.hypot(*v)
-    return [x/length for x in v]
-
-schedule = {}
-for r in rows:
-    lon, lat = map(math.radians, (float(r["lon"]), float(r["lat"])))
-    point = [math.cos(lat)*math.cos(lon), math.cos(lat)*math.sin(lon), math.sin(lat)]
-    for t in range(ticks(r["from_UTC"]), ticks(r["to_UTC"])+1):
-        schedule.setdefault(t, []).append((int(r["satellite"]), point))
-
-# Paired Report+ files. Local +Z points toward Earth's centre.
-vectors = {}
-epoch = int(datetime.fromisoformat("2026-12-19T11:00:00+00:00").timestamp())
-for sc in range(4):
-    with (root/f"bodyAxisL_SC{sc}.42").open() as body, (root/f"pVecL_SC{sc}.42").open() as goal:
-        for a,p in zip(body,goal,strict=True):
-            ta,*axis_l = map(float,a.split())
-            tp,*goal_l = map(float,p.split())
-            require(ta==tp and len(axis_l)==len(goal_l)==3,"paired vectors")
-            key=(str(sat[sc]),round((ta-epoch)*10))
-            if key not in seen:
-                continue
-            require(key not in vectors and all(abs(math.hypot(*v)-1)<1e-10 for v in (axis_l,goal_l)),"invalid vector")
-            vectors[key]=(axis_l,goal_l)
-require(set(vectors)==seen,"missing .42 samples")
-def intersect(v,r):
-    b = r*v[2]
-    d = b*b-r*r+1
-    require(b>0 and d>=0,"local ray misses Earth")
-    return [x*(b-math.sqrt(d)) for x in v]
-angles={}
-worst_local=0
-worst_km = 0
-with (root/"replay.js").open() as stream:
-    for line in stream:
-        if line.startswith("];"):
-            break
-        if not line.startswith("["):
-            continue
-        frame = json.loads(line.rstrip().rstrip(","))
-        for satellite, point in schedule.pop(frame[0], []):
-            j = 1 + (sat.index(satellite))*10
-            pos = frame[j:j+3]
-            axis = unit(frame[j+3:j+6])
-            direction = unit([a-b for a,b in zip(point,pos)])
-            require(-dot(unit(pos),direction) >= math.cos(math.radians(35)), "nadir")
-            projection = -dot(pos,axis)
-            distance = projection - math.sqrt(projection**2-dot(pos,pos)+1)
-            require(distance>0, "intersection behind camera")
-            hit = [x+distance*y for x,y in zip(pos,axis)]
-            error = 2*6378.145*math.asin(math.dist(hit,point)/2)
-            require(error<=11, "camera miss")
-            key=(str(satellite),frame[0])
-            a,p=vectors[key]
-            angles[key]=math.degrees(math.acos(max(-1,min(1,dot(a,p)))))
-            require(abs(math.dist(a,p)-math.dist(axis,direction))<5e-9,"wrong line of sight")
-            radius=math.hypot(*pos)
-            local=2*6378.145*math.asin(math.dist(intersect(a,radius),intersect(p,radius))/2)
-            require(local<=11 and abs(local-error)<0.001,"local error "+str((key,local,error)))
-            worst_local=max(worst_local,local)
-            worst_km = max(worst_km,error)
-require(not schedule, "missing frames")
-print(f"Reconstructed maximum error from recorded axes: {1000*worst_km:.2f} m")
-
-print(f"Report+ PASS: {len(rows)}/40, {len(angles)} pairs, peak {max(angles.values()):.9f} deg, {1000*worst_local:.3f} m")
-with (root/"angles.csv").open("w",newline="") as out:
-    w=csv.writer(out)
-    w.writerow(["city","sc","from_UTC","to_UTC","pairs","peak_deg"])
-    for row in rows:
-        series=[angles[row["satellite"],t] for t in range(ticks(row["from_UTC"]),ticks(row["to_UTC"])+1)]
-        w.writerow([row["city"],sat.index(int(row["satellite"])),row["from_UTC"],row["to_UTC"],len(series),max(series)])
+radii={}
+with (root/'replay.js').open() as f:
+    next(f)
+    for line in f:
+        if line.startswith(']'): break
+        data=json.loads(line.strip().rstrip(','))
+        radii[data[0]]=[math.hypot(*data[1+10*c:4+10*c]) for c in range(4)]
+for c,k in enumerate(sat):
+    current=None
+    with (root/f'bodyAxisL_SC{c}.42').open() as f, (root/f'pVecL_SC{c}.42').open() as g:
+        for x,y in zip(f,g,strict=True):
+            tx,*a=x.split(); ty,*p=y.split()
+            t=round((float(tx)-1797678000)*10)
+            require(tx==ty,'timestamps')
+            if t in checks[k]: current=checks[k][t]; start=t; length=0
+            if current is None: continue
+            require(t==start+length,'gap')
+            a=tuple(map(float,a)); p=tuple(map(float,p))
+            require(abs(math.hypot(*a)-1)<1e-9 and abs(math.hypot(*p)-1)<1e-9,'unit vectors')
+            u=t%5; r=radii[t-u][c]
+            if u:r+=(radii[t-u+5][c]-r)*u/5
+            error=12756.29*math.asin(math.dist(hit(a,r),hit(p,r))/2)
+            require(error<=11,'surface error')
+            current[4]=max(current[4],error)
+            current[5]=max(current[5],math.degrees(math.acos(max(-1,min(1,sum(m*n for m,n in zip(a,p)))))))
+            length+=1
+            if length==101:
+                require(current[2]==101 and abs(current[3]-current[4])<.001,'inconsistent rays')
+                current.append(True)
+                current=None
+with (root/'angles.csv').open('w',newline='') as f:
+    w=csv.writer(f);w.writerow(['visit','satellite','city','from_UTC','to_UTC','max_km','max_deg'])
+    for k in sat:
+        for i,j,n,e,d,angle,done in checks[k].values():
+            r=visits[j];w.writerow([j+1,k,r['city'],r['from_UTC'],r['to_UTC'],d,angle])
+print('PASS',len(visits),'visits,',len(visits)-40,'repeats, 40 unique,',101*len(visits),'pairs')
+print(Counter(r['satellite'] for r in visits))
