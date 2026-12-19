@@ -1,6 +1,6 @@
 # 42shell • учебная версия с POINT_FSW
 
-[Скачать ZIP для Windows x64](https://github.com/AYurk0/rep-hakaton/archive/refs/heads/student-solution.zip) · [Excel с графиками](outputs/student-solution/Student.xlsx) · [Таблица 40 городов](outputs/student-solution/Team.csv)
+[Скачать ZIP для Windows x64](https://github.com/AYurk0/rep-hakaton/archive/refs/heads/student-solution.zip) · [Только входные файлы](https://github.com/AYurk0/rep-hakaton/raw/refs/heads/student-solution/outputs/student-solution/Student-inputs.zip) · [Excel с графиками](outputs/student-solution/Student.xlsx) · [Таблица 40 городов](outputs/student-solution/Team.csv)
 
 Цель этой ветки — воспроизвести 40 разных городов на штатном управлении HAKATON. Собственного регулятора и переключения по сигналу захвата здесь нет. Расписание заранее записано в Inp_Cmd.txt. Повторы не оптимизируются.
 
